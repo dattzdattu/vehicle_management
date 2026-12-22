@@ -1,0 +1,51 @@
+USE vehicle_agency;
+
+CREATE TABLE pricing_rules (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  category_id INT UNSIGNED NOT NULL,
+  trip_type_id INT UNSIGNED NOT NULL,
+  effective_from DATE NOT NULL,
+  effective_to DATE NULL,
+  base_fare DECIMAL(10,2) NULL DEFAULT 0,
+  included_km DECIMAL(10,2) NULL DEFAULT 0,
+  per_km_rate DECIMAL(10,2) NULL DEFAULT 0,
+  per_hour_rate DECIMAL(10,2) NULL DEFAULT 0,
+  minimum_fare DECIMAL(10,2) NULL DEFAULT 0,
+  driver_allowance DECIMAL(10,2) NULL DEFAULT 0,
+  night_surcharge DECIMAL(10,2) NULL DEFAULT 0,
+  waiting_charge_per_hour DECIMAL(10,2) NULL DEFAULT 0,
+  extra_stop_charge DECIMAL(10,2) NULL DEFAULT 0,
+  hill_surcharge DECIMAL(10,2) NULL DEFAULT 0,
+  tax_percent DECIMAL(10,2) NULL DEFAULT 0,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted_at DATETIME NULL,
+  FOREIGN KEY (category_id) REFERENCES vehicle_categories(id),
+  FOREIGN KEY (trip_type_id) REFERENCES trip_types(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE driver_payment_rules (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  category_id INT UNSIGNED NOT NULL,
+  trip_type_id INT UNSIGNED NOT NULL,
+  effective_from DATE NOT NULL,
+  effective_to DATE NULL,
+  amount DECIMAL(10,2) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted_at DATETIME NULL,
+  FOREIGN KEY (category_id) REFERENCES vehicle_categories(id),
+  FOREIGN KEY (trip_type_id) REFERENCES trip_types(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE pricing_rule_history (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  pricing_rule_id INT UNSIGNED NOT NULL,
+  old_data TEXT NOT NULL,
+  changed_by INT UNSIGNED NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted_at DATETIME NULL,
+  FOREIGN KEY (pricing_rule_id) REFERENCES pricing_rules(id)
+) ENGINE=InnoDB;
+

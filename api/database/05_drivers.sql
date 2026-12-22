@@ -1,0 +1,40 @@
+USE vehicle_agency;
+
+CREATE TABLE drivers (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id INT UNSIGNED NULL UNIQUE,
+  full_name VARCHAR(150) NOT NULL,
+  mobile VARCHAR(20) NOT NULL UNIQUE,
+  email VARCHAR(150) NULL,
+  address VARCHAR(500) NULL,
+  emergency_name VARCHAR(150) NULL,
+  emergency_mobile VARCHAR(20) NULL,
+  joining_date DATE NULL,
+  employment_type VARCHAR(20) NULL,
+  licence_number VARCHAR(40) NOT NULL UNIQUE,
+  licence_class VARCHAR(40) NOT NULL,
+  licence_issue DATE NULL,
+  licence_expiry DATE NOT NULL,
+  status VARCHAR(20) NOT NULL DEFAULT 'available',
+  notes TEXT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted_at DATETIME NULL,
+  FOREIGN KEY (user_id) REFERENCES users(id)
+) ENGINE=InnoDB;
+
+CREATE TABLE driver_documents (
+  id INT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  driver_id INT UNSIGNED NOT NULL,
+  document_type VARCHAR(50) NOT NULL,
+  document_number VARCHAR(80) NULL,
+  issue_date DATE NULL,
+  expiry_date DATE NULL,
+  file_path VARCHAR(100) NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  deleted_at DATETIME NULL,
+  KEY (expiry_date),
+  FOREIGN KEY (driver_id) REFERENCES drivers(id)
+) ENGINE=InnoDB;
+
