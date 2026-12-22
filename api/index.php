@@ -28,30 +28,7 @@ function route_id($url_parts, $position)
     if (!isset($url_parts[$position]))
         return null;
     if (!ctype_digit($url_parts[$position]))
-        if (($resource_name === 'drivers' || $resource_name === 'vehicles') && $sub_resource === 'unavailability' && $url_part_count <= 5) {
-        auth_require_permission($request_method === 'GET' ? 'availability.view' : 'availability.manage');
-        require_once __DIR__ . '/modules/availability/availability.php';
-        $unavail_action = ($resource_name === 'drivers' && $url_part_count === 5) ? $url_parts[4] : '';
-        if ($resource_name === 'drivers') {
-            driver_unavailability_handle($request_method, $record_id, $sub_record_id, $unavail_action);
-        } elseif ($url_part_count <= 4) {
-            vehicle_unavailability_handle($request_method, $record_id, $sub_record_id);
-        }
         fail(404, 'Not found');
-    }
-    if ($resource_name === 'bookings' && in_array($sub_resource, array('assignments', 'assign', 'reassign', 'cancel-assignment'), true) && $url_part_count === 3) {
-        auth_require_permission($sub_resource === 'assignments' ? 'bookings.view' : 'assignments.manage');
-        require_once __DIR__ . '/modules/assignments/assignments.php';
-        assignments_handle($request_method, $record_id, $sub_resource);
-    }
-    if ($resource_name === 'bookings' && $sub_resource === 'attachments' && ($url_part_count <= 4 || $is_file_download)) {
-        require_once __DIR__ . '/modules/bookings/attachments.php';
-        bookings_attachments_handle($request_method, $record_id, $sub_record_id, $is_file_download ? 'file' : '');
-    }
-    if ($resource_name === 'bookings' && $url_part_count === 3) {
-        bookings_handle($request_method, $record_id, $sub_resource);
-    }
-    fail(404, 'Not found');
     return (int) $url_parts[$position];
 }
 
@@ -123,59 +100,13 @@ $routes = array(
     'bookings' => array('bookings', 'bookings', 'bookings.view', 'bookings.manage'),
 );
 if (!isset($routes[$resource_name]))
-    if (($resource_name === 'drivers' || $resource_name === 'vehicles') && $sub_resource === 'unavailability' && $url_part_count <= 5) {
-        auth_require_permission($request_method === 'GET' ? 'availability.view' : 'availability.manage');
-        require_once __DIR__ . '/modules/availability/availability.php';
-        $unavail_action = ($resource_name === 'drivers' && $url_part_count === 5) ? $url_parts[4] : '';
-        if ($resource_name === 'drivers') {
-            driver_unavailability_handle($request_method, $record_id, $sub_record_id, $unavail_action);
-        } elseif ($url_part_count <= 4) {
-            vehicle_unavailability_handle($request_method, $record_id, $sub_record_id);
-        }
-        fail(404, 'Not found');
-    }
-    if ($resource_name === 'bookings' && in_array($sub_resource, array('assignments', 'assign', 'reassign', 'cancel-assignment'), true) && $url_part_count === 3) {
-        auth_require_permission($sub_resource === 'assignments' ? 'bookings.view' : 'assignments.manage');
-        require_once __DIR__ . '/modules/assignments/assignments.php';
-        assignments_handle($request_method, $record_id, $sub_resource);
-    }
-    if ($resource_name === 'bookings' && $sub_resource === 'attachments' && ($url_part_count <= 4 || $is_file_download)) {
-        require_once __DIR__ . '/modules/bookings/attachments.php';
-        bookings_attachments_handle($request_method, $record_id, $sub_record_id, $is_file_download ? 'file' : '');
-    }
-    if ($resource_name === 'bookings' && $url_part_count === 3) {
-        bookings_handle($request_method, $record_id, $sub_resource);
-    }
     fail(404, 'Not found');
 list($folder_name, $file_name, $view_permission, $manage_permission) = $routes[$resource_name];
 auth_require_permission($request_method === 'GET' ? $view_permission : $manage_permission);
 
 if ($resource_name === 'settings') {
     if ($url_part_count > 1)
-        if (($resource_name === 'drivers' || $resource_name === 'vehicles') && $sub_resource === 'unavailability' && $url_part_count <= 5) {
-        auth_require_permission($request_method === 'GET' ? 'availability.view' : 'availability.manage');
-        require_once __DIR__ . '/modules/availability/availability.php';
-        $unavail_action = ($resource_name === 'drivers' && $url_part_count === 5) ? $url_parts[4] : '';
-        if ($resource_name === 'drivers') {
-            driver_unavailability_handle($request_method, $record_id, $sub_record_id, $unavail_action);
-        } elseif ($url_part_count <= 4) {
-            vehicle_unavailability_handle($request_method, $record_id, $sub_record_id);
-        }
         fail(404, 'Not found');
-    }
-    if ($resource_name === 'bookings' && in_array($sub_resource, array('assignments', 'assign', 'reassign', 'cancel-assignment'), true) && $url_part_count === 3) {
-        auth_require_permission($sub_resource === 'assignments' ? 'bookings.view' : 'assignments.manage');
-        require_once __DIR__ . '/modules/assignments/assignments.php';
-        assignments_handle($request_method, $record_id, $sub_resource);
-    }
-    if ($resource_name === 'bookings' && $sub_resource === 'attachments' && ($url_part_count <= 4 || $is_file_download)) {
-        require_once __DIR__ . '/modules/bookings/attachments.php';
-        bookings_attachments_handle($request_method, $record_id, $sub_record_id, $is_file_download ? 'file' : '');
-    }
-    if ($resource_name === 'bookings' && $url_part_count === 3) {
-        bookings_handle($request_method, $record_id, $sub_resource);
-    }
-    fail(404, 'Not found');
     require_once __DIR__ . '/modules/settings/settings.php';
     settings_handle($request_method);
 }
@@ -188,30 +119,7 @@ if ($resource_name === 'lookups') {
         'cancellation-reasons' => 'cancellation_reasons'
     );
     if ($url_part_count < 2 || $url_part_count > 3 || !isset($lookup_modules[$url_parts[1]]))
-        if (($resource_name === 'drivers' || $resource_name === 'vehicles') && $sub_resource === 'unavailability' && $url_part_count <= 5) {
-        auth_require_permission($request_method === 'GET' ? 'availability.view' : 'availability.manage');
-        require_once __DIR__ . '/modules/availability/availability.php';
-        $unavail_action = ($resource_name === 'drivers' && $url_part_count === 5) ? $url_parts[4] : '';
-        if ($resource_name === 'drivers') {
-            driver_unavailability_handle($request_method, $record_id, $sub_record_id, $unavail_action);
-        } elseif ($url_part_count <= 4) {
-            vehicle_unavailability_handle($request_method, $record_id, $sub_record_id);
-        }
         fail(404, 'Not found');
-    }
-    if ($resource_name === 'bookings' && in_array($sub_resource, array('assignments', 'assign', 'reassign', 'cancel-assignment'), true) && $url_part_count === 3) {
-        auth_require_permission($sub_resource === 'assignments' ? 'bookings.view' : 'assignments.manage');
-        require_once __DIR__ . '/modules/assignments/assignments.php';
-        assignments_handle($request_method, $record_id, $sub_resource);
-    }
-    if ($resource_name === 'bookings' && $sub_resource === 'attachments' && ($url_part_count <= 4 || $is_file_download)) {
-        require_once __DIR__ . '/modules/bookings/attachments.php';
-        bookings_attachments_handle($request_method, $record_id, $sub_record_id, $is_file_download ? 'file' : '');
-    }
-    if ($resource_name === 'bookings' && $url_part_count === 3) {
-        bookings_handle($request_method, $record_id, $sub_resource);
-    }
-    fail(404, 'Not found');
     $lookup_name = $lookup_modules[$url_parts[1]];
     require_once __DIR__ . "/modules/lookups/$lookup_name.php";
     $handler_function = $lookup_name . '_handle';

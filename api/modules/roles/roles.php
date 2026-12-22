@@ -9,22 +9,8 @@ function roles_handle($request_method, $role_id)
     $role = db_fetch_one('SELECT id, code, name FROM roles WHERE id = ? AND deleted_at IS NULL', 'i', array((int)$role_id));
     if (!$role) fail(404, 'Role not found');
     if ($request_method === 'GET') ok(roles_format($role));
-    if ($request_method !== 'PUT') fail(405, 'Method not allowed');
-
-    if (auth_require()['role'] !== 'super_admin') fail(403, 'Super Admin only');
-    if ($role['code'] !== 'admin') fail(409, 'Only the Admin role can be changed');
-    $request_data = get_json_input();
-    if (!isset($request_data['permissions']) || !is_array($request_data['permissions'])) validation_failed(array('permissions' => 'Send a list'));
-    db_begin();
-    db_execute('DELETE FROM role_permissions WHERE role_id = ?', 'i', array($role_id));
-    foreach (array_unique($request_data['permissions']) as $permission_code) {
-        $permission = is_string($permission_code) ? db_fetch_one('SELECT id FROM permissions WHERE code = ?', 's', array($permission_code)) : null;
-        if (!$permission) validation_failed(array('permissions' => 'Unknown permission'));
-        db_execute('INSERT INTO role_permissions (role_id, permission_id) VALUES (?, ?)', 'ii', array($role_id, $permission['id']));
-    }
-    audit_log('update', 'role_permissions', $role_id, $request_data['permissions']);
-    db_commit();
-    ok(roles_format($role), 'Role updated');
+    if ($request_method === 'PUT') fail(403, 'Role permissions are global and cannot be modified');
+    fail(405, 'Method not allowed');
 }
 
 function roles_format($role_row)

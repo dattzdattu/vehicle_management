@@ -58,12 +58,17 @@ function admin_trips_active()
                 END AS is_gps_stale,
                 b.booking_number, b.pickup_datetime, b.pickup_address, b.destination_address,
                 b.estimated_distance_km, b.estimated_duration_min,
-                c.name AS customer_name, c.mobile AS customer_mobile,
+                c.name AS customer_name,
+                COALESCE(cc_sel.mobile, cc_pri.mobile) AS customer_mobile,
                 d.full_name AS driver_name, d.mobile AS driver_mobile,
                 v.registration_number, v.make, v.model
          FROM trips t
          JOIN bookings b ON b.id = t.booking_id
          JOIN customers c ON c.id = b.customer_id
+         LEFT JOIN customer_contacts cc_sel ON cc_sel.id = b.contact_id AND cc_sel.deleted_at IS NULL
+         LEFT JOIN customer_contacts cc_pri ON cc_pri.id = (
+             SELECT id FROM customer_contacts WHERE customer_id = c.id AND deleted_at IS NULL ORDER BY is_primary DESC, id ASC LIMIT 1
+         )
          JOIN drivers d ON d.id = t.driver_id
          JOIN vehicles v ON v.id = t.vehicle_id
          WHERE t.organization_id = ? AND t.status IN ('Reached Pickup', 'In Progress', 'Paused')
@@ -166,11 +171,22 @@ function admin_trips_get($trip_id)
     $booking = db_fetch_one(
         'SELECT b.booking_number, b.pickup_datetime, b.return_datetime, b.pickup_address, b.destination_address,
                 b.estimated_distance_km, b.estimated_duration_min, b.final_quoted_fare,
-                c.name AS customer_name, c.mobile AS customer_mobile
-         FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE b.id = ?',
+                c.id AS customer_id, c.name AS customer_name,
+                COALESCE(cc_sel.mobile, cc_pri.mobile) AS customer_mobile,
+                COALESCE(cc_sel.email, cc_pri.email) AS customer_email
+         FROM bookings b
+         JOIN customers c ON c.id = b.customer_id
+         LEFT JOIN customer_contacts cc_sel ON cc_sel.id = b.contact_id AND cc_sel.deleted_at IS NULL
+         LEFT JOIN customer_contacts cc_pri ON cc_pri.id = (
+             SELECT id FROM customer_contacts WHERE customer_id = c.id AND deleted_at IS NULL ORDER BY is_primary DESC, id ASC LIMIT 1
+         )
+         WHERE b.id = ?',
         'i',
         array((int)$trip['booking_id'])
     );
+    if ($booking) {
+        $booking['customer_code'] = sprintf('CUS%05d', (int)$booking['customer_id']);
+    }
     $driver = db_fetch_one('SELECT id, full_name, mobile FROM drivers WHERE id = ?', 'i', array((int)$trip['driver_id']));
     $vehicle = db_fetch_one('SELECT id, registration_number, make, model FROM vehicles WHERE id = ?', 'i', array((int)$trip['vehicle_id']));
     $logs = db_fetch_all('SELECT id, status, notes, lat, lng, actor_id, recorded_at FROM trip_status_logs WHERE trip_id = ? ORDER BY recorded_at ASC, id ASC', 'i', array((int)$trip_id));
@@ -239,6 +255,20 @@ function admin_trips_correct($trip_id)
             (int)$trip_id,
         )
     );
+    if ($end_odo !== '') {
+        db_execute('UPDATE vehicles SET odometer = ? WHERE id = ?', 'ii', array((int)$end_odo, (int)$trip['vehicle_id']));
+    }
+    $booking_status_map = array(
+        'Assigned' => 'Assigned',
+        'Reached Pickup' => 'Assigned',
+        'In Progress' => 'In Progress',
+        'Paused' => 'In Progress',
+        'Completed' => 'Completed',
+        'Cancelled' => 'Cancelled',
+    );
+    if (isset($booking_status_map[$status])) {
+        db_execute('UPDATE bookings SET status = ? WHERE id = ?', 'si', array($booking_status_map[$status], (int)$trip['booking_id']));
+    }
     audit_log('admin_correct_trip', 'trip', (int)$trip_id, array(
         'reason' => $reason,
         'old' => array('start_odometer' => $trip['start_odometer'], 'end_odometer' => $trip['end_odometer'], 'status' => $trip['status']),

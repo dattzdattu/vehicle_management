@@ -72,11 +72,16 @@ function driver_app_handle($request_method, $sub_resource, $record_id = null, $a
                 "SELECT a.id, a.booking_id, a.status, a.driver_fixed_amount, a.assigned_at, a.responded_at, a.rejection_reason,
                         b.booking_number, b.pickup_datetime, b.return_datetime, b.pickup_address, b.destination_address,
                         b.passenger_count, b.luggage_details, b.customer_instructions,
-                        c.name AS customer_name, c.mobile AS customer_mobile,
+                        c.name AS customer_name,
+                        COALESCE(cc_sel.mobile, cc_pri.mobile) AS customer_mobile,
                         v.registration_number, v.make, v.model
                  FROM assignments a
                  JOIN bookings b ON b.id = a.booking_id
                  JOIN customers c ON c.id = b.customer_id
+                 LEFT JOIN customer_contacts cc_sel ON cc_sel.id = b.contact_id AND cc_sel.deleted_at IS NULL
+                 LEFT JOIN customer_contacts cc_pri ON cc_pri.id = (
+                     SELECT id FROM customer_contacts WHERE customer_id = c.id AND deleted_at IS NULL ORDER BY is_primary DESC, id ASC LIMIT 1
+                 )
                  JOIN vehicles v ON v.id = a.vehicle_id
                  WHERE $where
                  ORDER BY a.id DESC",
@@ -110,6 +115,10 @@ function driver_app_accept($user, $driver, $assignment_id)
     }
     if ($assignment['status'] !== 'Pending') {
         fail(409, 'Only Pending assignments can be accepted (current: ' . $assignment['status'] . ')');
+    }
+    $booking = db_fetch_one('SELECT status, deleted_at FROM bookings WHERE id = ? FOR UPDATE', 'i', array((int)$assignment['booking_id']));
+    if (!$booking || $booking['deleted_at'] !== null || $booking['status'] === 'Cancelled') {
+        fail(409, 'Cannot accept an assignment for a cancelled booking');
     }
 
     db_execute(

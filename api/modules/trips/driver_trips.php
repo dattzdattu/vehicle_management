@@ -89,11 +89,16 @@ function driver_trips_list($driver)
                 t.started_at, t.completed_at, t.cancelled_at,
                 b.booking_number, b.pickup_datetime, b.return_datetime,
                 b.pickup_address, b.destination_address, b.passenger_count,
-                c.name AS customer_name, c.mobile AS customer_mobile,
+                c.name AS customer_name,
+                COALESCE(cc_sel.mobile, cc_pri.mobile) AS customer_mobile,
                 v.registration_number, v.make, v.model
          FROM trips t
          JOIN bookings b ON b.id = t.booking_id
          JOIN customers c ON c.id = b.customer_id
+         LEFT JOIN customer_contacts cc_sel ON cc_sel.id = b.contact_id AND cc_sel.deleted_at IS NULL
+         LEFT JOIN customer_contacts cc_pri ON cc_pri.id = (
+             SELECT id FROM customer_contacts WHERE customer_id = c.id AND deleted_at IS NULL ORDER BY is_primary DESC, id ASC LIMIT 1
+         )
          JOIN vehicles v ON v.id = t.vehicle_id
          WHERE $where
          ORDER BY t.id DESC",
@@ -110,11 +115,22 @@ function driver_trips_get($driver, $trip_id)
         'SELECT b.booking_number, b.pickup_datetime, b.return_datetime, b.pickup_address, b.pickup_lat, b.pickup_lng,
                 b.destination_address, b.destination_lat, b.destination_lng, b.passenger_count, b.luggage_details,
                 b.special_requirements, b.customer_instructions, b.emergency_contact, b.estimated_distance_km,
-                c.name AS customer_name, c.mobile AS customer_mobile
-         FROM bookings b JOIN customers c ON c.id = b.customer_id WHERE b.id = ?',
+                c.id AS customer_id, c.name AS customer_name,
+                COALESCE(cc_sel.mobile, cc_pri.mobile) AS customer_mobile,
+                COALESCE(cc_sel.email, cc_pri.email) AS customer_email
+         FROM bookings b
+         JOIN customers c ON c.id = b.customer_id
+         LEFT JOIN customer_contacts cc_sel ON cc_sel.id = b.contact_id AND cc_sel.deleted_at IS NULL
+         LEFT JOIN customer_contacts cc_pri ON cc_pri.id = (
+             SELECT id FROM customer_contacts WHERE customer_id = c.id AND deleted_at IS NULL ORDER BY is_primary DESC, id ASC LIMIT 1
+         )
+         WHERE b.id = ?',
         'i',
         array((int)$trip['booking_id'])
     );
+    if ($booking) {
+        $booking['customer_code'] = sprintf('CUS%05d', (int)$booking['customer_id']);
+    }
     $vehicle = db_fetch_one('SELECT id, registration_number, make, model, colour, odometer FROM vehicles WHERE id = ?', 'i', array((int)$trip['vehicle_id']));
     $stops = db_fetch_all('SELECT id, stop_order, stop_address, lat, lng, notes FROM booking_stops WHERE booking_id = ? AND deleted_at IS NULL ORDER BY stop_order ASC', 'i', array((int)$trip['booking_id']));
     $logs = db_fetch_all('SELECT id, status, notes, lat, lng, recorded_at FROM trip_status_logs WHERE trip_id = ? ORDER BY recorded_at ASC, id ASC', 'i', array((int)$trip_id));
@@ -166,6 +182,22 @@ function driver_trips_start($user, $driver, $trip_id)
     $trip = driver_trips_find($driver, $trip_id, true);
     if (!in_array($trip['status'], array('Assigned', 'Reached Pickup'), true)) {
         fail(409, 'Trip cannot be started from status ' . $trip['status']);
+    }
+    $booking = db_fetch_one('SELECT status, deleted_at FROM bookings WHERE id = ? FOR UPDATE', 'i', array((int)$trip['booking_id']));
+    if (!$booking || $booking['deleted_at'] !== null || $booking['status'] === 'Cancelled') {
+        fail(409, 'Cannot start a cancelled booking');
+    }
+    $active_conflict = db_fetch_one(
+        "SELECT id FROM trips WHERE id <> ? AND (driver_id = ? OR vehicle_id = ?) AND status IN ('In Progress', 'Paused') LIMIT 1 FOR UPDATE",
+        'iii',
+        array((int)$trip_id, (int)$driver['id'], (int)$trip['vehicle_id'])
+    );
+    if ($active_conflict) {
+        fail(409, 'Driver or vehicle already has an active trip in progress');
+    }
+    $vehicle = db_fetch_one('SELECT odometer FROM vehicles WHERE id = ? FOR UPDATE', 'i', array((int)$trip['vehicle_id']));
+    if ($vehicle && $vehicle['odometer'] !== null && (int)$start_odo < (int)$vehicle['odometer']) {
+        validation_failed(array('start_odometer' => 'Start odometer cannot be less than vehicle odometer (' . $vehicle['odometer'] . ')'));
     }
     db_execute(
         "UPDATE trips SET status = 'In Progress', start_odometer = ?, started_at = UTC_TIMESTAMP(),
@@ -307,7 +339,12 @@ function driver_trips_cancel($user, $driver, $trip_id)
         'si',
         array($reason, (int)$trip_id)
     );
-    db_execute("UPDATE bookings SET status = 'Cancelled', cancelled_at = UTC_TIMESTAMP(), cancellation_notes = ? WHERE id = ?", 'si', array($reason, (int)$trip['booking_id']));
+    db_execute(
+        "UPDATE assignments SET status = 'Cancelled', cancelled_by = ?, cancelled_at = UTC_TIMESTAMP(), cancel_reason = ? WHERE id = ?",
+        'isi',
+        array((int)$user['id'], $reason, (int)$trip['assignment_id'])
+    );
+    db_execute("UPDATE bookings SET status = 'Awaiting Assignment' WHERE id = ? AND status NOT IN ('Completed', 'Cancelled')", 'i', array((int)$trip['booking_id']));
     driver_trips_log_status($trip_id, 'Cancelled', $reason, $lat, $lng, $user['id']);
     audit_log('trip_cancel', 'trip', (int)$trip_id, array('reason' => $reason));
     db_commit();

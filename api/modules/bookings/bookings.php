@@ -4,6 +4,7 @@
 // POST /bookings/{id}/confirm | cancel | duplicate
 
 require_once __DIR__ . '/fare_calculator.php';
+require_once __DIR__ . '/../availability/availability.php';
 
 function bookings_handle($request_method, $booking_id, $action = '')
 {
@@ -303,10 +304,15 @@ function bookings_list()
     $list_types = $types . 'ii';
     $list_params = array_merge($params, array($per_page, $offset));
     $rows = db_fetch_all(
-        "SELECT b.*, c.name AS customer_name, c.mobile AS customer_mobile,
+        "SELECT b.*, c.name AS customer_name,
+                COALESCE(cc_sel.mobile, cc_pri.mobile) AS customer_mobile,
                 tt.name AS trip_type_name, vc.name AS category_name
          FROM bookings b
          JOIN customers c ON c.id = b.customer_id
+         LEFT JOIN customer_contacts cc_sel ON cc_sel.id = b.contact_id AND cc_sel.deleted_at IS NULL
+         LEFT JOIN customer_contacts cc_pri ON cc_pri.id = (
+             SELECT id FROM customer_contacts WHERE customer_id = c.id AND deleted_at IS NULL ORDER BY is_primary DESC, id ASC LIMIT 1
+         )
          JOIN trip_types tt ON tt.id = b.trip_type_id
          JOIN vehicle_categories vc ON vc.id = b.category_id
          WHERE $where_sql
@@ -318,6 +324,7 @@ function bookings_list()
     $formatted = array();
     foreach ($rows as $row) {
         $item = bookings_format($row);
+        $item['customer_code'] = sprintf('CUS%05d', (int)$row['customer_id']);
         $item['customer_name'] = $row['customer_name'];
         $item['customer_mobile'] = $row['customer_mobile'];
         $item['trip_type_name'] = $row['trip_type_name'];
@@ -327,12 +334,25 @@ function bookings_list()
     send_list_response($formatted, $total, $page, $per_page);
 }
 
-function bookings_get($booking_id)
+function bookings_get($booking_id, $status_code = 200)
 {
     $row = bookings_find($booking_id);
     $data = bookings_format($row);
 
-    $customer = db_fetch_one('SELECT id, customer_code, name, mobile, email FROM customers WHERE id = ?', 'i', array((int)$row['customer_id']));
+    $customer = db_fetch_one('SELECT id, customer_type, name FROM customers WHERE id = ?', 'i', array((int)$row['customer_id']));
+    if ($customer) {
+        $contact = null;
+        if (!empty($row['contact_id'])) {
+            $contact = db_fetch_one('SELECT mobile, email FROM customer_contacts WHERE id = ? AND deleted_at IS NULL', 'i', array((int)$row['contact_id']));
+        }
+        if (!$contact) {
+            $contact = db_fetch_one('SELECT mobile, email FROM customer_contacts WHERE customer_id = ? AND deleted_at IS NULL ORDER BY is_primary DESC, id ASC LIMIT 1', 'i', array((int)$row['customer_id']));
+        }
+        $customer['id'] = (int)$customer['id'];
+        $customer['customer_code'] = sprintf('CUS%05d', $customer['id']);
+        $customer['mobile'] = $contact ? $contact['mobile'] : null;
+        $customer['email'] = $contact ? $contact['email'] : null;
+    }
     $stops = db_fetch_all('SELECT id, stop_order, stop_address, lat, lng, notes FROM booking_stops WHERE booking_id = ? AND deleted_at IS NULL ORDER BY stop_order ASC', 'i', array((int)$booking_id));
     $fare = db_fetch_one('SELECT * FROM booking_fare_breakdown WHERE booking_id = ? ORDER BY id DESC LIMIT 1', 'i', array((int)$booking_id));
     $attachments = db_fetch_all('SELECT id, title, file_name, mime_type, created_at FROM booking_attachments WHERE booking_id = ? AND deleted_at IS NULL ORDER BY id DESC', 'i', array((int)$booking_id));
@@ -344,7 +364,7 @@ function bookings_get($booking_id)
     $data['attachments'] = $attachments;
     $data['audit_history'] = $history;
 
-    ok($data);
+    ok($data, null, $status_code);
 }
 
 function bookings_create()
@@ -417,7 +437,7 @@ function bookings_create()
     audit_log('create', 'booking', $booking_id, array('status' => $status, 'final_quoted_fare' => $fare['total_fare']));
     db_commit();
 
-    bookings_get($booking_id);
+    bookings_get($booking_id, 201);
 }
 
 function bookings_update($booking_id)
@@ -428,7 +448,13 @@ function bookings_update($booking_id)
         fail(409, 'Cannot edit a booking that is ' . $existing['status']);
     }
 
-    $input = get_json_input();
+    $raw_input = get_json_input();
+    $existing_stops = db_fetch_all('SELECT stop_order, stop_address, lat, lng, notes FROM booking_stops WHERE booking_id = ? AND deleted_at IS NULL ORDER BY stop_order ASC', 'i', array((int)$booking_id));
+    $input = array_merge($existing, $raw_input);
+    if (!array_key_exists('stops', $raw_input)) {
+        $input['stops'] = $existing_stops;
+    }
+
     list($clean, $errors) = bookings_validate($input);
     if (count($errors) > 0) {
         validation_failed($errors);
@@ -438,6 +464,43 @@ function bookings_update($booking_id)
     $estimated_fare = round($fare['total_fare'] + $fare['discount_amount'], 2);
 
     db_begin();
+    $active_assignment = db_fetch_one(
+        "SELECT * FROM assignments WHERE booking_id = ? AND status IN ('Pending', 'Accepted') ORDER BY id DESC LIMIT 1 FOR UPDATE",
+        'i',
+        array((int)$booking_id)
+    );
+    if ($active_assignment) {
+        $needs_recheck = ($clean['pickup_datetime'] !== $existing['pickup_datetime'])
+            || ($clean['return_datetime'] !== $existing['return_datetime'])
+            || ((int)$fare['duration_min'] !== (int)$existing['estimated_duration_min'])
+            || ((int)$clean['category_id'] !== (int)$existing['category_id'])
+            || ((int)$clean['passenger_count'] !== (int)$existing['passenger_count']);
+
+        if ($needs_recheck) {
+            $updated_for_window = array(
+                'pickup_datetime' => $clean['pickup_datetime'],
+                'return_datetime' => $clean['return_datetime'],
+                'estimated_duration_min' => $fare['duration_min'],
+            );
+            list($window_start, $window_end) = availability_window_for_booking($updated_for_window);
+            $pickup_date = substr($clean['pickup_datetime'], 0, 10);
+
+            $driver = db_fetch_one('SELECT * FROM drivers WHERE id = ? AND deleted_at IS NULL FOR UPDATE', 'i', array((int)$active_assignment['driver_id']));
+            $vehicle = db_fetch_one('SELECT * FROM vehicles WHERE id = ? AND deleted_at IS NULL FOR UPDATE', 'i', array((int)$active_assignment['vehicle_id']));
+            if (!$driver || !$vehicle) {
+                fail(409, 'Assigned driver or vehicle no longer exists');
+            }
+            $driver_reason = availability_check_driver($driver, $window_start, $window_end, $pickup_date, (int)$active_assignment['id']);
+            if ($driver_reason !== null) {
+                fail(409, 'Assigned driver unavailable for updated booking: ' . $driver_reason);
+            }
+            $vehicle_reason = availability_check_vehicle($vehicle, $window_start, $window_end, $pickup_date, (int)$clean['category_id'], (int)$clean['passenger_count'], (int)$active_assignment['id']);
+            if ($vehicle_reason !== null) {
+                fail(409, 'Assigned vehicle unavailable for updated booking: ' . $vehicle_reason);
+            }
+            db_execute('UPDATE assignments SET window_start = ?, window_end = ? WHERE id = ?', 'ssi', array($window_start, $window_end, (int)$active_assignment['id']));
+        }
+    }
     db_execute(
         'UPDATE bookings SET
             customer_id = ?, contact_id = ?, booking_source = ?, trip_type_id = ?, category_id = ?,
@@ -508,10 +571,7 @@ function bookings_confirm($booking_id)
 function bookings_cancel($booking_id)
 {
     $user = auth_require();
-    $existing = bookings_find($booking_id);
-    if (in_array($existing['status'], array('Completed', 'Cancelled'), true)) {
-        fail(409, 'Booking is already ' . $existing['status']);
-    }
+    bookings_find($booking_id);
 
     $input = get_json_input();
     $errors = array();
@@ -521,6 +581,36 @@ function bookings_cancel($booking_id)
         validation_failed($errors);
     }
 
+    db_begin();
+    $existing = db_fetch_one('SELECT * FROM bookings WHERE id = ? AND organization_id = ? AND deleted_at IS NULL FOR UPDATE', 'ii', array((int)$booking_id, org_id()));
+    if (!$existing) {
+        fail(404, 'Booking not found');
+    }
+    if (in_array($existing['status'], array('Completed', 'Cancelled'), true)) {
+        fail(409, 'Booking is already ' . $existing['status']);
+    }
+    $active_trip = db_fetch_one(
+        "SELECT id, status FROM trips WHERE booking_id = ? AND status IN ('In Progress', 'Paused') LIMIT 1 FOR UPDATE",
+        'i',
+        array((int)$booking_id)
+    );
+    if ($active_trip) {
+        fail(409, 'Cannot cancel booking while trip is ' . $active_trip['status']);
+    }
+
+    $cancel_reason_text = $notes ? $notes : 'Booking cancelled';
+    db_execute(
+        "UPDATE assignments SET status = 'Cancelled', cancelled_by = ?, cancelled_at = UTC_TIMESTAMP(), cancel_reason = ?
+         WHERE booking_id = ? AND status IN ('Pending', 'Accepted')",
+        'isi',
+        array((int)$user['id'], $cancel_reason_text, (int)$booking_id)
+    );
+    db_execute(
+        "UPDATE trips SET status = 'Cancelled', cancelled_at = UTC_TIMESTAMP(), cancel_reason = ?
+         WHERE booking_id = ? AND status IN ('Assigned', 'Reached Pickup')",
+        'si',
+        array($cancel_reason_text, (int)$booking_id)
+    );
     db_execute(
         "UPDATE bookings SET status = 'Cancelled', cancelled_at = UTC_TIMESTAMP(), cancelled_by = ?,
          cancellation_reason_id = ?, cancellation_notes = ? WHERE id = ?",
@@ -528,6 +618,8 @@ function bookings_cancel($booking_id)
         array((int)$user['id'], (int)$reason_id, $notes, (int)$booking_id)
     );
     audit_log('cancel', 'booking', (int)$booking_id, array('reason_id' => (int)$reason_id, 'notes' => $notes));
+    db_commit();
+
     bookings_get($booking_id);
 }
 
@@ -591,6 +683,6 @@ function bookings_duplicate($booking_id)
     audit_log('duplicate', 'booking', $new_id, array('source_booking_id' => (int)$booking_id));
     db_commit();
 
-    bookings_get($new_id);
+    bookings_get($new_id, 201);
 }
 

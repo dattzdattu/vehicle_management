@@ -103,6 +103,9 @@ function org_seed_defaults($organization_id, $company_name = '')
     foreach (array('Toll', 'Parking', 'Fuel', 'Food / Allowance', 'Other') as $name) {
         db_execute('INSERT IGNORE INTO expense_categories (organization_id, name) VALUES (?, ?)', 'is', array($org_id, $name));
     }
+    foreach (array('Customer Cancelled', 'Plan Changed', 'Vehicle Breakdown', 'Driver Unavailable', 'Duplicate Booking', 'Other') as $name) {
+        db_execute('INSERT IGNORE INTO cancellation_reasons (organization_id, name) VALUES (?, ?)', 'is', array($org_id, $name));
+    }
 }
 
 function audit_log($action, $entity, $entity_id, $details = null)
