@@ -1,0 +1,245 @@
+body.tracking-demo {
+    margin: 0;
+    font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+    background: #f1f4f8;
+    color: #243f55
+}
+
+.tracking-wrap {
+    max-width: 1420px;
+    margin: auto;
+    padding: 22px
+}
+
+.track-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: linear-gradient(115deg, #112c49, #1c6070);
+    color: white;
+    border-radius: 18px;
+    padding: 30px;
+    margin-bottom: 15px
+}
+
+.track-head h2 {
+    font-size: 27px;
+    margin: 9px 0
+}
+
+.track-head p {
+    font-size: 12px;
+    color: #bcd2df
+}
+
+.track-head small {
+    font-size: 10px;
+    letter-spacing: 2px;
+    color: #e6b85a
+}
+
+.track-back,
+.track-open {
+    display: inline-block;
+    background: #e9b657;
+    color: #132944;
+    border: 0;
+    border-radius: 9px;
+    padding: 10px 15px;
+    text-decoration: none;
+    font-weight: 800;
+    font-size: 12px;
+    cursor: pointer
+}
+
+.track-stats {
+    display: flex;
+    gap: 12px;
+    margin-bottom: 14px
+}
+
+.track-stats span {
+    background: #fff;
+    border: 1px solid #e1e7eb;
+    flex: 1;
+    border-radius: 12px;
+    padding: 15px;
+    font-size: 12px;
+    color: #657d8c
+}
+
+.track-stats b {
+    font-size: 25px;
+    color: #153c55;
+    margin-right: 10px
+}
+
+.track-layout {
+    display: grid;
+    grid-template-columns: 270px 1fr;
+    gap: 13px
+}
+
+.track-people,
+.track-map,
+.track-detail {
+    background: white;
+    border: 1px solid #e1e9ef;
+    border-radius: 15px;
+    overflow: hidden
+}
+
+.track-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 13px
+}
+
+.track-chips button {
+    border: 0;
+    border-radius: 20px;
+    background: #edf3f6;
+    padding: 8px;
+    font-size: 10px;
+    cursor: pointer
+}
+
+.track-chips button.selected {
+    background: #173f58;
+    color: white
+}
+
+.track-person {
+    width: 100%;
+    padding: 15px;
+    text-align: left;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    border: 0;
+    border-bottom: 1px solid #edf1f4;
+    background: white;
+    cursor: pointer
+}
+
+.track-person.selected {
+    background: #e9f7f2;
+    border-left: 4px solid #169b89
+}
+
+.track-person b {
+    font-size: 13px
+}
+
+.track-person small {
+    font-size: 11px;
+    color: #718a9a
+}
+
+.track-map {
+    position: relative;
+    height: 440px
+}
+
+.track-map iframe {
+    width: 100%;
+    height: 100%;
+    border: 0
+}
+
+.maptitle {
+    position: absolute;
+    left: 12px;
+    top: 12px;
+    background: #fffffff0;
+    border-radius: 10px;
+    padding: 12px;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    font-size: 12px
+}
+
+.maptitle small {
+    font-size: 10px
+}
+
+.track-open {
+    position: absolute;
+    bottom: 12px;
+    right: 12px;
+    z-index: 2
+}
+
+.track-detail {
+    padding: 20px;
+    margin-top: 14px
+}
+
+.track-detail h3 {
+    font-size: 17px
+}
+
+.track-detail div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 12px
+}
+
+.track-detail p {
+    font-size: 12px;
+    color: #687d8f;
+    line-height: 1.7
+}
+
+.track-detail .track-back {
+    font-size: 11px
+}
+
+@media(max-width:760px) {
+    .tracking-wrap {
+        padding: 10px
+    }
+
+    .track-head {
+        padding: 19px
+    }
+
+    .track-head h2 {
+        font-size: 20px
+    }
+
+    .track-layout {
+        grid-template-columns: 1fr
+    }
+
+    .track-map {
+        height: 330px
+    }
+
+    .track-stats span {
+        padding: 8px;
+        font-size: 9px
+    }
+
+    .track-stats b {
+        font-size: 15px
+    }
+
+    .track-people {
+        max-height: 195px;
+        overflow-y: auto;
+        scrollbar-width: none
+    }
+
+    .track-people::-webkit-scrollbar {
+        display: none
+    }
+
+    .track-detail div {
+        line-height: 2
+    }
+}

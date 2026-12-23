@@ -38,22 +38,6 @@ function assignments_handle($request_method, $booking_id, $action)
     }
 }
 
-function assignments_lookup_driver_payment($category_id, $trip_type_id, $pickup_date)
-{
-    $rule = db_fetch_one(
-        "SELECT * FROM driver_payment_rules
-         WHERE organization_id = ? AND deleted_at IS NULL AND category_id = ? AND trip_type_id = ?
-           AND effective_from <= ? AND COALESCE(effective_to, '9999-12-31') >= ?
-         ORDER BY effective_from DESC LIMIT 1",
-        'iiiss',
-        array(org_id(), (int)$category_id, (int)$trip_type_id, $pickup_date, $pickup_date)
-    );
-    if (!$rule) {
-        return array(null, 0.0, null);
-    }
-    return array((int)$rule['id'], (float)$rule['amount'], json_encode($rule));
-}
-
 function assignments_format($row)
 {
     return array(
@@ -85,6 +69,7 @@ function assignments_assign($booking)
     $errors = array();
     $driver_id = validate_record_id($input, 'driver_id', 'drivers', $errors);
     $vehicle_id = validate_record_id($input, 'vehicle_id', 'vehicles', $errors);
+    $pay_amount = (float)validate_amount($input, 'driver_fixed_amount', false, '0', $errors);
     if (count($errors) > 0) {
         validation_failed($errors);
     }
@@ -113,15 +98,13 @@ function assignments_assign($booking)
         fail(409, 'Vehicle unavailable: ' . $vehicle_reason);
     }
 
-    list($pay_rule_id, $pay_amount, $pay_snapshot) = assignments_lookup_driver_payment($booking['category_id'], $booking['trip_type_id'], $pickup_date);
-
     db_execute(
         "INSERT INTO assignments (
             organization_id, booking_id, driver_id, vehicle_id, status, window_start, window_end,
             driver_payment_rule_id, driver_fixed_amount, payment_rule_snapshot_json,
             assigned_by, assigned_at
-         ) VALUES (?, ?, ?, ?, 'Pending', ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())",
-        'iiiissidsi',
+         ) VALUES (?, ?, ?, ?, 'Pending', ?, ?, NULL, ?, NULL, ?, UTC_TIMESTAMP())",
+        'iiiissdi',
         array(
             org_id(),
             (int)$booking['id'],
@@ -129,9 +112,7 @@ function assignments_assign($booking)
             (int)$vehicle_id,
             $window_start,
             $window_end,
-            $pay_rule_id,
             $pay_amount,
-            $pay_snapshot,
             (int)$user['id'],
         )
     );
@@ -156,6 +137,7 @@ function assignments_reassign($booking)
     $driver_id = validate_record_id($input, 'driver_id', 'drivers', $errors);
     $vehicle_id = validate_record_id($input, 'vehicle_id', 'vehicles', $errors);
     $reason = validate_text($input, 'reason', 500, true, $errors);
+    $pay_amount = (float)validate_amount($input, 'driver_fixed_amount', false, '0', $errors);
     if (count($errors) > 0) {
         validation_failed($errors);
     }
@@ -193,14 +175,13 @@ function assignments_reassign($booking)
         );
     }
 
-    list($pay_rule_id, $pay_amount, $pay_snapshot) = assignments_lookup_driver_payment($booking['category_id'], $booking['trip_type_id'], $pickup_date);
     db_execute(
         "INSERT INTO assignments (
             organization_id, booking_id, driver_id, vehicle_id, status, window_start, window_end,
             driver_payment_rule_id, driver_fixed_amount, payment_rule_snapshot_json,
             assigned_by, assigned_at
-         ) VALUES (?, ?, ?, ?, 'Pending', ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())",
-        'iiiissidsi',
+         ) VALUES (?, ?, ?, ?, 'Pending', ?, ?, NULL, ?, NULL, ?, UTC_TIMESTAMP())",
+        'iiiissdi',
         array(
             org_id(),
             (int)$booking['id'],
@@ -208,9 +189,7 @@ function assignments_reassign($booking)
             (int)$vehicle_id,
             $window_start,
             $window_end,
-            $pay_rule_id,
             $pay_amount,
-            $pay_snapshot,
             (int)$user['id'],
         )
     );

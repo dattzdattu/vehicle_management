@@ -140,6 +140,12 @@ function drivers_create()
         validation_failed($validation_errors);
     }
 
+    $org_row = db_fetch_one('SELECT max_drivers FROM organizations WHERE id = ?', 'i', array(org_id()));
+    $drv_count = db_fetch_one('SELECT COUNT(*) AS cnt FROM drivers WHERE organization_id = ? AND deleted_at IS NULL', 'i', array(org_id()));
+    if ($org_row && (int)$drv_count['cnt'] >= (int)$org_row['max_drivers']) {
+        fail(409, 'Driver limit (' . $org_row['max_drivers'] . ') reached for your current plan');
+    }
+
     db_begin();
     $clean_data['organization_id'] = org_id();
     if (!empty($request_data['password'])) {

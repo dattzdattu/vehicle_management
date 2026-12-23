@@ -145,6 +145,10 @@ function availability_handle($request_method)
     $booking_id = get_param('booking_id');
     $category_id = null;
     $passenger_count = 0;
+    $pickup_lat = null;
+    $pickup_lng = null;
+    $target_pickup_dt = null;
+    $radius_km = is_numeric(get_param('radius_km')) ? max(1.0, (float)get_param('radius_km')) : 25.0;
 
     if ($booking_id !== '') {
         if (!ctype_digit($booking_id)) {
@@ -158,6 +162,9 @@ function availability_handle($request_method)
         $pickup_date = substr($booking['pickup_datetime'], 0, 10);
         $category_id = (int)$booking['category_id'];
         $passenger_count = (int)$booking['passenger_count'];
+        $pickup_lat = $booking['pickup_lat'] !== null ? (float)$booking['pickup_lat'] : null;
+        $pickup_lng = $booking['pickup_lng'] !== null ? (float)$booking['pickup_lng'] : null;
+        $target_pickup_dt = $booking['pickup_datetime'];
     } else {
         $errors = array();
         $window_start = availability_parse_dt(get_param('start_datetime'), 'start_datetime', $errors);
@@ -169,11 +176,16 @@ function availability_handle($request_method)
             validation_failed(array('end_datetime' => 'Must be after start_datetime'));
         }
         $pickup_date = substr($window_start, 0, 10);
+        $target_pickup_dt = $window_start;
         if (get_param('category_id') !== '' && ctype_digit(get_param('category_id'))) {
             $category_id = (int)get_param('category_id');
         }
         if (get_param('passenger_count') !== '' && ctype_digit(get_param('passenger_count'))) {
             $passenger_count = (int)get_param('passenger_count');
+        }
+        if (is_numeric(get_param('pickup_lat')) && is_numeric(get_param('pickup_lng'))) {
+            $pickup_lat = (float)get_param('pickup_lat');
+            $pickup_lng = (float)get_param('pickup_lng');
         }
     }
 
@@ -227,6 +239,21 @@ function availability_handle($request_method)
         }
     }
 
+    $smart_matches = array();
+    if ($pickup_lat !== null && $pickup_lng !== null) {
+        $smart_matches = availability_smart_matches(
+            $pickup_lat,
+            $pickup_lng,
+            $target_pickup_dt,
+            $window_start,
+            $window_end,
+            $pickup_date,
+            $category_id,
+            $passenger_count,
+            $radius_km
+        );
+    }
+
     ok(array(
         'window_start' => $window_start,
         'window_end' => $window_end,
@@ -234,7 +261,105 @@ function availability_handle($request_method)
         'unavailable_drivers' => $unavailable_drivers,
         'available_vehicles' => $available_vehicles,
         'unavailable_vehicles' => $unavailable_vehicles,
+        'smart_matches' => $smart_matches,
     ));
+}
+
+// Finds drivers completing an active trip near the new booking's pickup location & before its pickup time
+function availability_smart_matches($pickup_lat, $pickup_lng, $pickup_dt, $window_start, $window_end, $pickup_date, $category_id, $passenger_count, $radius_km)
+{
+    $buffer_min = availability_get_buffer_minutes();
+    $active_trips = db_fetch_all(
+        "SELECT t.id AS trip_id, t.assignment_id, t.status AS trip_status, t.started_at, t.last_lat, t.last_lng,
+                b.booking_number, b.pickup_datetime, b.return_datetime, b.estimated_duration_min,
+                b.destination_address, b.destination_lat, b.destination_lng,
+                d.id AS driver_id, d.full_name, d.mobile, d.employment_type, d.licence_expiry, d.status AS driver_status,
+                v.id AS vehicle_id, v.registration_number, v.category_id, v.seating_capacity, v.status AS vehicle_status,
+                vc.name AS category_name
+         FROM trips t
+         JOIN bookings b ON b.id = t.booking_id
+         JOIN drivers d ON d.id = t.driver_id
+         JOIN vehicles v ON v.id = t.vehicle_id
+         JOIN vehicle_categories vc ON vc.id = v.category_id
+         WHERE t.organization_id = ? AND t.status IN ('Assigned', 'Reached Pickup', 'In Progress')
+           AND d.deleted_at IS NULL AND v.deleted_at IS NULL",
+        'i',
+        array(org_id())
+    );
+
+    $matches = array();
+    $target_ts = strtotime($pickup_dt);
+    foreach ($active_trips as $row) {
+        if (in_array($row['driver_status'], array('suspended', 'inactive'), true)) {
+            continue;
+        }
+        if (!empty($row['licence_expiry']) && $row['licence_expiry'] < $pickup_date) {
+            continue;
+        }
+        if ($passenger_count > 0 && (int)$row['seating_capacity'] < (int)$passenger_count) {
+            continue;
+        }
+
+        // Expected completion of current trip
+        if (!empty($row['return_datetime'])) {
+            $end_ts = strtotime($row['return_datetime']);
+        } else {
+            $base_dt = !empty($row['started_at']) ? $row['started_at'] : $row['pickup_datetime'];
+            $dur = max(30, (int)$row['estimated_duration_min']);
+            $end_ts = strtotime($base_dt) + ($dur * 60);
+        }
+        $free_ts = $end_ts + ($buffer_min * 60);
+        if ($free_ts > $target_ts) {
+            continue;
+        }
+
+        // Ignore current trip's assignment when checking if driver has any OTHER overlapping block
+        $driver_row = array('id' => $row['driver_id'], 'status' => $row['driver_status'], 'licence_expiry' => $row['licence_expiry']);
+        if (availability_check_driver($driver_row, $window_start, $window_end, $pickup_date, (int)$row['assignment_id']) !== null) {
+            continue;
+        }
+
+        $drop_lat = $row['destination_lat'] !== null ? (float)$row['destination_lat'] : ($row['last_lat'] !== null ? (float)$row['last_lat'] : null);
+        $drop_lng = $row['destination_lng'] !== null ? (float)$row['destination_lng'] : ($row['last_lng'] !== null ? (float)$row['last_lng'] : null);
+        if ($drop_lat === null || $drop_lng === null) {
+            continue;
+        }
+
+        $dist_km = round(maps_haversine_km($drop_lat, $drop_lng, $pickup_lat, $pickup_lng), 2);
+        if ($dist_km > $radius_km) {
+            continue;
+        }
+
+        $matches[] = array(
+            'driver_id' => (int)$row['driver_id'],
+            'full_name' => $row['full_name'],
+            'mobile' => $row['mobile'],
+            'employment_type' => $row['employment_type'],
+            'vehicle_id' => (int)$row['vehicle_id'],
+            'registration_number' => $row['registration_number'],
+            'category_id' => (int)$row['category_id'],
+            'category_name' => $row['category_name'],
+            'vehicle_matches_category' => $category_id === null || (int)$row['category_id'] === (int)$category_id,
+            'current_trip_id' => (int)$row['trip_id'],
+            'current_booking_number' => $row['booking_number'],
+            'current_trip_status' => $row['trip_status'],
+            'drop_address' => $row['destination_address'],
+            'drop_lat' => $drop_lat,
+            'drop_lng' => $drop_lng,
+            'expected_free_at' => gmdate('Y-m-d H:i:s', $free_ts),
+            'minutes_before_pickup' => (int)round(($target_ts - $free_ts) / 60),
+            'distance_to_pickup_km' => $dist_km,
+        );
+    }
+
+    usort($matches, function ($a, $b) {
+        if ($a['distance_to_pickup_km'] == $b['distance_to_pickup_km']) {
+            return $b['minutes_before_pickup'] - $a['minutes_before_pickup'];
+        }
+        return $a['distance_to_pickup_km'] < $b['distance_to_pickup_km'] ? -1 : 1;
+    });
+
+    return $matches;
 }
 
 // /drivers/{driver_id}/unavailability[/{block_id}[/approve|reject]]

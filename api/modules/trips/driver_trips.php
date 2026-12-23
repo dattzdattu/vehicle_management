@@ -5,7 +5,6 @@
 // POST /driver/trips/{id}/reached-pickup | start | stop-event | pause | resume | complete | cancel | locations
 
 require_once __DIR__ . '/../drivers/driver_app.php';
-require_once __DIR__ . '/../bookings/fare_calculator.php';
 
 function driver_trips_handle($request_method, $trip_id = null, $action = '')
 {
@@ -66,8 +65,8 @@ function driver_trips_log_status($trip_id, $status, $notes, $lat, $lng, $actor_i
 
 function driver_trips_read_coords($input, &$errors)
 {
-    $lat = fare_validate_coord($input, 'lat', -90, 90, $errors);
-    $lng = fare_validate_coord($input, 'lng', -180, 180, $errors);
+    $lat = validate_coord($input, 'lat', -90, 90, $errors);
+    $lng = validate_coord($input, 'lng', -180, 180, $errors);
     return array($lat, $lng);
 }
 
@@ -373,8 +372,8 @@ function driver_trips_upload_locations($driver, $trip_id)
             continue;
         }
         $pt_errors = array();
-        $lat = fare_validate_coord($pt, 'lat', -90, 90, $pt_errors);
-        $lng = fare_validate_coord($pt, 'lng', -180, 180, $pt_errors);
+        $lat = validate_coord($pt, 'lat', -90, 90, $pt_errors);
+        $lng = validate_coord($pt, 'lng', -180, 180, $pt_errors);
         if ($lat === null || $lng === null) {
             $errors['locations.' . $idx] = 'Valid lat and lng are required';
             continue;
@@ -382,7 +381,7 @@ function driver_trips_upload_locations($driver, $trip_id)
         $accuracy = isset($pt['accuracy']) && is_numeric($pt['accuracy']) ? round((float)$pt['accuracy'], 2) : null;
         $speed = isset($pt['speed']) && is_numeric($pt['speed']) ? round((float)$pt['speed'], 2) : null;
         $heading = isset($pt['heading']) && is_numeric($pt['heading']) ? round((float)$pt['heading'], 2) : null;
-        $recorded_at = fare_parse_datetime($pt, 'recorded_at', false, $pt_errors);
+        $recorded_at = validate_datetime($pt, 'recorded_at', false, $pt_errors);
         if (count($pt_errors) > 0) {
             $errors['locations.' . $idx] = reset($pt_errors);
             continue;

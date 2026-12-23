@@ -3,7 +3,6 @@
 // GET/POST /bookings | GET/PUT/PATCH /bookings/{id}
 // POST /bookings/{id}/confirm | cancel | duplicate
 
-require_once __DIR__ . '/fare_calculator.php';
 require_once __DIR__ . '/../availability/availability.php';
 
 function bookings_handle($request_method, $booking_id, $action = '')
@@ -95,39 +94,6 @@ function bookings_format($row)
     );
 }
 
-function bookings_format_fare($row)
-{
-    if (!$row) {
-        return null;
-    }
-    return array(
-        'id' => (int)$row['id'],
-        'pricing_rule_id' => (int)$row['pricing_rule_id'],
-        'distance_km' => to_amount($row['distance_km']),
-        'duration_min' => (int)$row['duration_min'],
-        'distance_source' => $row['distance_source'],
-        'base_fare' => to_amount($row['base_fare']),
-        'included_km' => to_amount($row['included_km']),
-        'extra_km' => to_amount($row['extra_km']),
-        'extra_km_charge' => to_amount($row['extra_km_charge']),
-        'hourly_charge' => to_amount($row['hourly_charge']),
-        'driver_allowance' => to_amount($row['driver_allowance']),
-        'night_surcharge' => to_amount($row['night_surcharge']),
-        'hill_surcharge' => to_amount($row['hill_surcharge']),
-        'extra_stop_charge' => to_amount($row['extra_stop_charge']),
-        'waiting_charge' => to_amount($row['waiting_charge']),
-        'toll_parking_assumption' => to_amount($row['toll_parking_assumption']),
-        'subtotal' => to_amount($row['subtotal']),
-        'minimum_fare_applied' => (bool)$row['minimum_fare_applied'],
-        'discount_amount' => to_amount($row['discount_amount']),
-        'discount_reason' => $row['discount_reason'],
-        'tax_percent' => to_amount($row['tax_percent']),
-        'tax_amount' => to_amount($row['tax_amount']),
-        'total_fare' => to_amount($row['total_fare']),
-        'created_at' => $row['created_at'],
-    );
-}
-
 function bookings_validate($input_data)
 {
     $errors = array();
@@ -147,10 +113,10 @@ function bookings_validate($input_data)
     $clean['booking_source'] = validate_choice($input_data, 'booking_source', array('phone', 'whatsapp', 'email', 'walk_in', 'website'), 'phone', $errors);
     $clean['pickup_address'] = validate_text($input_data, 'pickup_address', 500, true, $errors);
     $clean['destination_address'] = validate_text($input_data, 'destination_address', 500, true, $errors);
-    $clean['pickup_lat'] = fare_validate_coord($input_data, 'pickup_lat', -90, 90, $errors);
-    $clean['pickup_lng'] = fare_validate_coord($input_data, 'pickup_lng', -180, 180, $errors);
-    $clean['destination_lat'] = fare_validate_coord($input_data, 'destination_lat', -90, 90, $errors);
-    $clean['destination_lng'] = fare_validate_coord($input_data, 'destination_lng', -180, 180, $errors);
+    $clean['pickup_lat'] = validate_coord($input_data, 'pickup_lat', -90, 90, $errors);
+    $clean['pickup_lng'] = validate_coord($input_data, 'pickup_lng', -180, 180, $errors);
+    $clean['destination_lat'] = validate_coord($input_data, 'destination_lat', -90, 90, $errors);
+    $clean['destination_lng'] = validate_coord($input_data, 'destination_lng', -180, 180, $errors);
     $clean['flight_train_number'] = validate_text($input_data, 'flight_train_number', 60, false, $errors);
     $clean['passenger_count'] = validate_whole_number($input_data, 'passenger_count', false, '1', $errors);
     $clean['luggage_details'] = validate_text($input_data, 'luggage_details', 255, false, $errors);
@@ -183,12 +149,47 @@ function bookings_validate($input_data)
     }
     $clean['stops'] = $stops;
 
-    $fare = fare_calculate($input_data, $errors);
-    $clean['trip_type_id'] = isset($input_data['trip_type_id']) ? (int)$input_data['trip_type_id'] : 0;
-    $clean['category_id'] = isset($input_data['category_id']) ? (int)$input_data['category_id'] : 0;
-    $clean['pickup_datetime'] = fare_parse_datetime($input_data, 'pickup_datetime', true, $errors);
-    $clean['return_datetime'] = fare_parse_datetime($input_data, 'return_datetime', false, $errors);
-    $clean['fare'] = $fare;
+    $clean['trip_type_id'] = validate_record_id($input_data, 'trip_type_id', 'trip_types', $errors);
+    $clean['category_id'] = validate_record_id($input_data, 'category_id', 'vehicle_categories', $errors);
+    $clean['pickup_datetime'] = validate_datetime($input_data, 'pickup_datetime', true, $errors);
+    $clean['return_datetime'] = validate_datetime($input_data, 'return_datetime', false, $errors);
+    if ($clean['return_datetime'] !== null && $clean['pickup_datetime'] !== null && $clean['return_datetime'] < $clean['pickup_datetime']) {
+        $errors['return_datetime'] = 'Must be after pickup_datetime';
+    }
+
+    $manual_dist = validate_amount($input_data, 'estimated_distance_km', false, '', $errors);
+    $manual_dur = validate_whole_number($input_data, 'estimated_duration_min', false, '', $errors);
+    $fare_val = read_field($input_data, 'fare_amount') !== '' ? read_field($input_data, 'fare_amount') : read_field($input_data, 'estimated_fare');
+    if ($fare_val === '') {
+        $estimated_fare = 0.0;
+    } elseif (!preg_match('/^\d{1,8}(\.\d{1,2})?$/', $fare_val)) {
+        $errors['estimated_fare'] = 'Enter a positive amount (max 2 decimals)';
+        $estimated_fare = 0.0;
+    } else {
+        $estimated_fare = round((float)$fare_val, 2);
+    }
+    $discount_amount = (float)validate_amount($input_data, 'discount_amount', false, '0', $errors);
+    if ($discount_amount > $estimated_fare && $estimated_fare > 0) {
+        $errors['discount_amount'] = 'Discount cannot exceed fare';
+    }
+
+    $distance_km = $manual_dist !== '' ? (float)$manual_dist : 0.0;
+    $duration_min = $manual_dur !== '' ? (int)$manual_dur : 0;
+    if ($distance_km === 0.0 && $clean['pickup_lat'] !== null && $clean['destination_lat'] !== null) {
+        $route = maps_calculate_route($clean['pickup_lat'], $clean['pickup_lng'], $clean['destination_lat'], $clean['destination_lng'], $stops, $clean['pickup_address'], $clean['destination_address']);
+        if ($route !== null) {
+            $distance_km = (float)$route['distance_km'];
+            if ($duration_min === 0) {
+                $duration_min = (int)$route['duration_min'];
+            }
+        }
+    }
+
+    $clean['estimated_distance_km'] = $distance_km;
+    $clean['estimated_duration_min'] = $duration_min;
+    $clean['estimated_fare'] = $estimated_fare;
+    $clean['discount_amount'] = $discount_amount;
+    $clean['final_quoted_fare'] = max(0.0, round($estimated_fare - $discount_amount, 2));
 
     return array($clean, $errors);
 }
@@ -203,47 +204,6 @@ function bookings_save_stops($booking_id, $stops)
             array((int)$booking_id, (int)$stop['stop_order'], $stop['stop_address'], $stop['lat'], $stop['lng'], $stop['notes'])
         );
     }
-}
-
-function bookings_save_fare_snapshot($booking_id, $fare, $user_id)
-{
-    db_execute(
-        'INSERT INTO booking_fare_breakdown (
-            booking_id, pricing_rule_id, rule_snapshot_json, distance_km, duration_min, distance_source,
-            base_fare, included_km, extra_km, extra_km_charge, hourly_charge, driver_allowance,
-            night_surcharge, hill_surcharge, extra_stop_charge, waiting_charge, toll_parking_assumption,
-            subtotal, minimum_fare_applied, discount_amount, discount_reason, tax_percent, tax_amount,
-            total_fare, created_by
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        'iisdisddddddddddddidsdddi',
-        array(
-            (int)$booking_id,
-            (int)$fare['pricing_rule_id'],
-            json_encode($fare['rule_snapshot']),
-            $fare['distance_km'],
-            $fare['duration_min'],
-            $fare['distance_source'],
-            $fare['base_fare'],
-            $fare['included_km'],
-            $fare['extra_km'],
-            $fare['extra_km_charge'],
-            $fare['hourly_charge'],
-            $fare['driver_allowance'],
-            $fare['night_surcharge'],
-            $fare['hill_surcharge'],
-            $fare['extra_stop_charge'],
-            $fare['waiting_charge'],
-            $fare['toll_parking_assumption'],
-            $fare['subtotal'],
-            $fare['minimum_fare_applied'],
-            $fare['discount_amount'],
-            $fare['discount_reason'],
-            $fare['tax_percent'],
-            $fare['tax_amount'],
-            $fare['total_fare'],
-            (int)$user_id,
-        )
-    );
 }
 
 function bookings_list()
@@ -354,13 +314,11 @@ function bookings_get($booking_id, $status_code = 200)
         $customer['email'] = $contact ? $contact['email'] : null;
     }
     $stops = db_fetch_all('SELECT id, stop_order, stop_address, lat, lng, notes FROM booking_stops WHERE booking_id = ? AND deleted_at IS NULL ORDER BY stop_order ASC', 'i', array((int)$booking_id));
-    $fare = db_fetch_one('SELECT * FROM booking_fare_breakdown WHERE booking_id = ? ORDER BY id DESC LIMIT 1', 'i', array((int)$booking_id));
     $attachments = db_fetch_all('SELECT id, title, file_name, mime_type, created_at FROM booking_attachments WHERE booking_id = ? AND deleted_at IS NULL ORDER BY id DESC', 'i', array((int)$booking_id));
     $history = db_fetch_all("SELECT id, user_id, action, details, created_at FROM audit_logs WHERE entity = 'booking' AND entity_id = ? ORDER BY id DESC", 'i', array((int)$booking_id));
 
     $data['customer'] = $customer;
     $data['stops'] = $stops;
-    $data['fare_breakdown'] = bookings_format_fare($fare);
     $data['attachments'] = $attachments;
     $data['audit_history'] = $history;
 
@@ -380,9 +338,6 @@ function bookings_create()
     $status = $is_enquiry ? 'New' : 'Confirmed';
     $confirmed_at = $is_enquiry ? null : gmdate('Y-m-d H:i:s');
     $confirmed_by = $is_enquiry ? null : (int)$user['id'];
-
-    $fare = $clean['fare'];
-    $estimated_fare = round($fare['total_fare'] + $fare['discount_amount'], 2);
 
     db_begin();
     $booking_number = bookings_generate_number();
@@ -421,11 +376,11 @@ function bookings_create()
             $clean['special_requirements'],
             $clean['customer_instructions'],
             $clean['emergency_contact'],
-            $fare['distance_km'],
-            $fare['duration_min'],
-            $estimated_fare,
-            $fare['discount_amount'],
-            $fare['total_fare'],
+            $clean['estimated_distance_km'],
+            $clean['estimated_duration_min'],
+            $clean['estimated_fare'],
+            $clean['discount_amount'],
+            $clean['final_quoted_fare'],
             $confirmed_at,
             $confirmed_by,
             (int)$user['id'],
@@ -433,8 +388,7 @@ function bookings_create()
     );
     $booking_id = (int)db_last_id();
     bookings_save_stops($booking_id, $clean['stops']);
-    bookings_save_fare_snapshot($booking_id, $fare, $user['id']);
-    audit_log('create', 'booking', $booking_id, array('status' => $status, 'final_quoted_fare' => $fare['total_fare']));
+    audit_log('create', 'booking', $booking_id, array('status' => $status, 'final_quoted_fare' => $clean['final_quoted_fare']));
     db_commit();
 
     bookings_get($booking_id, 201);
@@ -460,9 +414,6 @@ function bookings_update($booking_id)
         validation_failed($errors);
     }
 
-    $fare = $clean['fare'];
-    $estimated_fare = round($fare['total_fare'] + $fare['discount_amount'], 2);
-
     db_begin();
     $active_assignment = db_fetch_one(
         "SELECT * FROM assignments WHERE booking_id = ? AND status IN ('Pending', 'Accepted') ORDER BY id DESC LIMIT 1 FOR UPDATE",
@@ -472,7 +423,7 @@ function bookings_update($booking_id)
     if ($active_assignment) {
         $needs_recheck = ($clean['pickup_datetime'] !== $existing['pickup_datetime'])
             || ($clean['return_datetime'] !== $existing['return_datetime'])
-            || ((int)$fare['duration_min'] !== (int)$existing['estimated_duration_min'])
+            || ((int)$clean['estimated_duration_min'] !== (int)$existing['estimated_duration_min'])
             || ((int)$clean['category_id'] !== (int)$existing['category_id'])
             || ((int)$clean['passenger_count'] !== (int)$existing['passenger_count']);
 
@@ -480,7 +431,7 @@ function bookings_update($booking_id)
             $updated_for_window = array(
                 'pickup_datetime' => $clean['pickup_datetime'],
                 'return_datetime' => $clean['return_datetime'],
-                'estimated_duration_min' => $fare['duration_min'],
+                'estimated_duration_min' => $clean['estimated_duration_min'],
             );
             list($window_start, $window_end) = availability_window_for_booking($updated_for_window);
             $pickup_date = substr($clean['pickup_datetime'], 0, 10);
@@ -535,17 +486,16 @@ function bookings_update($booking_id)
             $clean['special_requirements'],
             $clean['customer_instructions'],
             $clean['emergency_contact'],
-            $fare['distance_km'],
-            $fare['duration_min'],
-            $estimated_fare,
-            $fare['discount_amount'],
-            $fare['total_fare'],
+            $clean['estimated_distance_km'],
+            $clean['estimated_duration_min'],
+            $clean['estimated_fare'],
+            $clean['discount_amount'],
+            $clean['final_quoted_fare'],
             (int)$booking_id,
         )
     );
     bookings_save_stops($booking_id, $clean['stops']);
-    bookings_save_fare_snapshot($booking_id, $fare, $user['id']);
-    audit_log('update', 'booking', (int)$booking_id, array('old_fare' => $existing['final_quoted_fare'], 'new_fare' => $fare['total_fare']));
+    audit_log('update', 'booking', (int)$booking_id, array('old_fare' => $existing['final_quoted_fare'], 'new_fare' => $clean['final_quoted_fare']));
     db_commit();
 
     bookings_get($booking_id);
@@ -628,7 +578,6 @@ function bookings_duplicate($booking_id)
     $user = auth_require();
     $existing = bookings_find($booking_id);
     $stops = db_fetch_all('SELECT stop_order, stop_address, lat, lng, notes FROM booking_stops WHERE booking_id = ? AND deleted_at IS NULL ORDER BY stop_order ASC', 'i', array((int)$booking_id));
-    $fare = db_fetch_one('SELECT * FROM booking_fare_breakdown WHERE booking_id = ? ORDER BY id DESC LIMIT 1', 'i', array((int)$booking_id));
 
     db_begin();
     $new_number = bookings_generate_number();
@@ -676,10 +625,6 @@ function bookings_duplicate($booking_id)
     );
     $new_id = (int)db_last_id();
     bookings_save_stops($new_id, $stops);
-    if ($fare) {
-        $fare['rule_snapshot'] = json_decode($fare['rule_snapshot_json'], true);
-        bookings_save_fare_snapshot($new_id, $fare, $user['id']);
-    }
     audit_log('duplicate', 'booking', $new_id, array('source_booking_id' => (int)$booking_id));
     db_commit();
 

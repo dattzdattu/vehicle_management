@@ -33,12 +33,19 @@ function auth_register($request_data)
     }
 
     db_begin();
-    db_execute('INSERT INTO organizations (name, status) VALUES (?, 1)', 's', array($org_name));
+    $start_date = gmdate('Y-m-d');
+    $end_date = gmdate('Y-m-d', strtotime('+14 days'));
+    db_execute(
+        "INSERT INTO organizations (name, plan_name, license_start_date, license_end_date, max_drivers, subscription_status, owner_name, owner_mobile, owner_email, status)
+         VALUES (?, 'trial', ?, ?, 10, 'active', ?, ?, ?, 1)",
+        'ssssss',
+        array($org_name, $start_date, $end_date, $name, $mobile, $email !== null ? strtolower($email) : null)
+    );
     $organization_id = (int)db_last_id();
     org_seed_defaults($organization_id, $org_name);
     db_execute(
         "INSERT INTO users (organization_id, name, mobile, email, password_hash, role_id)
-         SELECT ?, ?, ?, ?, ?, id FROM roles WHERE code = 'super_admin'",
+         SELECT ?, ?, ?, ?, ?, id FROM roles WHERE code = 'admin'",
         'issss',
         array($organization_id, $name, $mobile, $email !== null ? strtolower($email) : null, password_hash($password, PASSWORD_DEFAULT))
     );
@@ -76,10 +83,12 @@ function auth_login($request_data)
         db_execute('INSERT INTO login_attempts (login, ip) VALUES (?, ?)', 'ss', array(mb_substr($login, 0, 150), $ip_address));
         fail(401, 'Invalid login or password');
     }
+    $loaded_user = auth_load_user((int)$user_account['id']);
+    if (!$loaded_user) fail(403, 'Organization is disabled');
     db_execute('DELETE FROM login_attempts WHERE login = ?', 's', array($login));
     db_execute('UPDATE users SET last_login_at = UTC_TIMESTAMP() WHERE id = ?', 'i', array($user_account['id']));
     $data = auth_issue_session((int)$user_account['id'], in_str($request_data, 'device_name'));
-    $data['user'] = auth_load_user((int)$user_account['id']);
+    $data['user'] = $loaded_user;
     ok($data);
 }
 

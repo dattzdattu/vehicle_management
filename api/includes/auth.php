@@ -32,18 +32,32 @@ function auth_issue_session($user_id, $device)
 
 function auth_load_user($id)
 {
-    $user_row = db_fetch_one('SELECT u.id, u.organization_id, o.name AS organization_name, u.name, u.email, u.mobile, u.role_id, r.code AS role
+    $user_row = db_fetch_one('SELECT u.id, u.organization_id, o.name AS organization_name, o.status AS org_status,
+                       o.deleted_at AS org_deleted_at, o.subscription_status, o.license_end_date,
+                       u.name, u.email, u.mobile, u.role_id, r.code AS role
                        FROM users u
                        JOIN roles r ON r.id = u.role_id
-                       JOIN organizations o ON o.id = u.organization_id
-                       WHERE u.id = ? AND u.status = 1 AND u.deleted_at IS NULL AND o.status = 1 AND o.deleted_at IS NULL', 'i', array($id));
+                       LEFT JOIN organizations o ON o.id = u.organization_id
+                       WHERE u.id = ? AND u.status = 1 AND u.deleted_at IS NULL', 'i', array($id));
     if (!$user_row) return null;
+
+    if ($user_row['role'] !== 'saas_admin') {
+        if ($user_row['organization_id'] === null || (int)$user_row['org_status'] !== 1 || $user_row['org_deleted_at'] !== null) {
+            return null;
+        }
+        if ($user_row['subscription_status'] !== 'active'
+            || ($user_row['license_end_date'] !== null && $user_row['license_end_date'] < gmdate('Y-m-d'))) {
+            fail(403, 'Organization license expired or suspended. Contact Infipre support.');
+        }
+    }
+
     $permission_rows = db_fetch_all('SELECT p.code FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
                           WHERE rp.role_id = ?', 'i', array($user_row['role_id']));
     $user_row['id'] = (int)$user_row['id'];
-    $user_row['organization_id'] = (int)$user_row['organization_id'];
+    $user_row['organization_id'] = $user_row['organization_id'] !== null ? (int)$user_row['organization_id'] : null;
     $user_row['role_id'] = (int)$user_row['role_id'];
     $user_row['permissions'] = array_column($permission_rows, 'code');
+    unset($user_row['org_status'], $user_row['org_deleted_at']);
     return $user_row;
 }
 

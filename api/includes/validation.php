@@ -76,6 +76,38 @@ function validate_date($input_data, $field_name, $is_required, &$validation_erro
     return $value;
 }
 
+function validate_datetime($input_data, $field_name, $is_required, &$validation_errors)
+{
+    $value = read_field($input_data, $field_name);
+    check_required($value, $field_name, $is_required, $validation_errors);
+    if ($value === '') {
+        return null;
+    }
+    $normalized = str_replace('T', ' ', $value);
+    if (strlen($normalized) === 16) {
+        $normalized .= ':00';
+    }
+    $dt = DateTime::createFromFormat('Y-m-d H:i:s', $normalized);
+    if (!$dt || $dt->format('Y-m-d H:i:s') !== $normalized) {
+        $validation_errors[$field_name] = 'Use format YYYY-MM-DD HH:MM:SS';
+        return null;
+    }
+    return $normalized;
+}
+
+function validate_coord($input_data, $field_name, $min, $max, &$validation_errors)
+{
+    $value = read_field($input_data, $field_name);
+    if ($value === '') {
+        return null;
+    }
+    if (!is_numeric($value) || (float)$value < $min || (float)$value > $max) {
+        $validation_errors[$field_name] = 'Invalid coordinate';
+        return null;
+    }
+    return round((float)$value, 7);
+}
+
 function validate_yes_no($input_data, $field_name, $default_value, &$validation_errors)
 {
     $value = read_field($input_data, $field_name);

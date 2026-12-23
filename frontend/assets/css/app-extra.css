@@ -1,0 +1,327 @@
+/* Extra styles for validation, pagination bar, compact fields, Select2, sticky footer, and auth pages (Vaahan theme) */
+
+/* Sticky footer layout */
+body:not(.login-mode) {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+body:not(.login-mode) main {
+  flex: 1;
+  width: 100%;
+}
+
+/* Compact form inputs & labels */
+label {
+  gap: 5px;
+  font-size: 12px;
+}
+
+.lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-weight: 700;
+  font-size: 12px;
+  color: #4d5d72;
+}
+
+input:not([type="checkbox"]):not([type="radio"]),
+select:not(.select2-hidden-accessible) {
+  padding: 8px 11px;
+  height: 38px;
+  font-size: 13px;
+}
+
+select.select2-hidden-accessible {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0, 0, 0, 0) !important;
+  border: 0 !important;
+  pointer-events: none !important;
+}
+
+.flatpickr-input.form-control {
+  background: #fff;
+}
+
+textarea {
+  padding: 8px 11px;
+  min-height: 72px;
+  font-size: 13px;
+}
+
+/* Required red asterisk */
+.req {
+  color: #d93848;
+  font-weight: 800;
+  margin-left: 2px;
+}
+
+/* Right-aligned compact form submit actions */
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.form-actions .btn,
+.form-actions button {
+  width: auto;
+  min-width: 130px;
+}
+
+/* Simple modern KPI cards */
+.kpi {
+  padding: 16px 18px;
+  border-left: 3px solid var(--teal);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.kpi:hover {
+  transform: translateY(-2px);
+}
+
+.kpi strong {
+  font: 800 24px Manrope, sans-serif;
+  margin: 6px 0 3px;
+  color: var(--navy);
+}
+
+.kpi .tiny {
+  font-size: 11px;
+}
+
+/* Select2 matching Vaahan input style */
+.select2-container--default .select2-selection--single {
+  height: 38px;
+  border: 1px solid #d9e1eb;
+  border-radius: 10px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__rendered {
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 36px;
+  padding-left: 11px;
+  padding-right: 28px;
+}
+
+.select2-container--default .select2-selection--single .select2-selection__arrow {
+  height: 36px;
+  right: 6px;
+}
+
+.select2-container--default.select2-container--focus .select2-selection--single,
+.select2-container--default.select2-container--open .select2-selection--single {
+  border-color: #0da28e;
+  outline: none;
+}
+
+.select2-dropdown {
+  border: 1px solid #d9e1eb;
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+  font-size: 13px;
+}
+
+.select2-container--default .select2-results__option--highlighted.select2-results__option--selectable {
+  background-color: var(--teal);
+}
+
+.filterbar .select2-container {
+  min-width: 180px;
+  max-width: 220px;
+}
+
+/* Validation */
+.field-error {
+  color: #b24a5d;
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 3px;
+  display: block;
+}
+
+.is-invalid,
+.is-invalid + .select2-container .select2-selection--single {
+  border-color: #d9536f !important;
+  background-color: #fff8f9 !important;
+}
+
+.form-alert {
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+
+.form-alert.error {
+  background: #fff0f2;
+  color: #b24a5d;
+  border: 1px solid #f7ccd4;
+}
+
+.form-alert.success {
+  background: #e7f8f3;
+  color: #087e69;
+  border: 1px solid #c6ebe1;
+}
+
+/* Listing Pagination Bar: Left = page info, Right = Prev 1, 2 Next */
+.pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 13px 18px;
+  border-top: 1px solid var(--line);
+  background: #fff;
+  border-radius: 0 0 17px 17px;
+}
+
+.pagination-info {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.pagination-buttons {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.page-btn {
+  padding: 6px 11px;
+  border-radius: 9px;
+  border: 1px solid #dfe6ed;
+  background: #fff;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.page-btn:hover:not(:disabled) {
+  background: #edf3f8;
+}
+
+.page-btn.active {
+  background: var(--navy);
+  color: #fff;
+  border-color: var(--navy);
+}
+
+.page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* Auth Split Layout */
+.auth-split {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  min-height: 100vh;
+  background: var(--bg);
+}
+
+.auth-hero {
+  background: linear-gradient(145deg, #13344c, #1a6071);
+  padding: 7%;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.auth-hero b {
+  font: 800 34px Manrope, sans-serif;
+}
+
+.auth-hero small {
+  display: block;
+  font-size: 10px;
+  letter-spacing: 3px;
+  color: #e9ba51;
+  margin-top: 6px;
+}
+
+.auth-hero h1 {
+  font: 800 36px Manrope, sans-serif;
+  line-height: 1.15;
+  margin: 18px 0 10px;
+}
+
+.auth-hero p {
+  color: #d6e3ee;
+  line-height: 1.6;
+  margin-bottom: 22px;
+}
+
+.auth-hero img {
+  width: 100%;
+  max-height: 360px;
+  object-fit: cover;
+  border-radius: 18px;
+  box-shadow: 0 20px 35px rgba(0, 0, 0, 0.22);
+}
+
+.auth-box {
+  display: grid;
+  place-items: center;
+  padding: 25px;
+}
+
+.auth-panel {
+  background: #fff;
+  max-width: 450px;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 21px;
+  padding: 34px;
+  box-shadow: 0 20px 60px rgba(24, 51, 77, 0.08);
+}
+
+.auth-panel h2 {
+  font: 800 26px Manrope, sans-serif;
+  margin: 6px 0 8px;
+}
+
+.auth-panel .auth-sub {
+  line-height: 1.55;
+  color: var(--muted);
+  margin: 0 0 16px;
+}
+
+.auth-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 14px;
+  font-size: 12px;
+}
+
+@media (max-width: 850px) {
+  .auth-split {
+    grid-template-columns: 1fr;
+  }
+  .auth-hero {
+    display: none;
+  }
+  .auth-panel {
+    padding: 24px;
+  }
+}

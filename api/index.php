@@ -39,6 +39,25 @@ if ($resource_name === 'auth' && $url_part_count === 2) {
 
 auth_require();   // everything below needs a valid token
 
+// Infipre Super Admin: /superadmin/{dashboard|agencies|licenses|subscriptions}
+if ($resource_name === 'superadmin' && $url_part_count >= 2 && in_array($url_parts[1], array('dashboard', 'agencies', 'licenses', 'subscriptions'), true)) {
+    $sa_module = $url_parts[1];
+    $sa_id = route_id($url_parts, 2);
+    $sa_action = isset($url_parts[3]) ? $url_parts[3] : '';
+    if ($url_part_count > 4) fail(404, 'Not found');
+    require_once __DIR__ . '/modules/superadmin/' . $sa_module . '.php';
+    $sa_handler = 'superadmin_' . $sa_module . '_handle';
+    if ($sa_module === 'dashboard') {
+        if ($sa_id !== null) fail(404, 'Not found');
+        $sa_handler($request_method);
+    } elseif ($sa_module === 'agencies') {
+        $sa_handler($request_method, $sa_id, $sa_action);
+    } else {
+        if ($sa_action !== '') fail(404, 'Not found');
+        $sa_handler($request_method, $sa_id);
+    }
+}
+
 // Driver app: own profile, availability, and assignments
 if ($resource_name === 'driver' && $url_part_count >= 2) {
     if ($url_part_count === 2 && $url_parts[1] === 'profile') {
@@ -61,6 +80,13 @@ if ($resource_name === 'driver' && $url_part_count >= 2) {
     }
 }
 
+// Admin dashboard: GET /admin/dashboard
+if ($resource_name === 'admin' && $url_part_count === 2 && $url_parts[1] === 'dashboard') {
+    auth_require_permission('bookings.view');
+    require_once __DIR__ . '/modules/reports/dashboard.php';
+    admin_dashboard_handle($request_method);
+}
+
 // Admin live trip monitoring: /admin/active-trips | /admin/trips[/{id}[/locations|correct]]
 if ($resource_name === 'admin' && $url_part_count >= 2 && in_array($url_parts[1], array('active-trips', 'trips'), true)) {
     auth_require_permission($request_method === 'GET' ? 'trips.view' : 'trips.manage');
@@ -71,18 +97,18 @@ if ($resource_name === 'admin' && $url_part_count >= 2 && in_array($url_parts[1]
     admin_trips_handle($request_method, $url_parts[1], $adm_trip_id, $adm_action);
 }
 
+// Operational reports: GET /reports/{bookings|trips|drivers|vehicles}
+if ($resource_name === 'reports' && $url_part_count === 2) {
+    auth_require_permission('bookings.view');
+    require_once __DIR__ . '/modules/reports/reports.php';
+    reports_handle($request_method, $url_parts[1]);
+}
+
 // Availability search: GET /availability
 if ($resource_name === 'availability' && $url_part_count === 1) {
     auth_require_permission('availability.view');
     require_once __DIR__ . '/modules/availability/availability.php';
     availability_handle($request_method);
-}
-
-// Fare estimation: POST /fare/estimate
-if ($resource_name === 'fare' && $url_part_count === 2) {
-    auth_require_permission('bookings.view');
-    require_once __DIR__ . '/modules/bookings/fare_calculator.php';
-    fare_estimate_handle($request_method, $url_parts[1]);
 }
 
 // resource => folder, file, view permission, manage permission
@@ -95,8 +121,6 @@ $routes = array(
     'vehicle-categories' => array('vehicle_categories', 'vehicle_categories', 'masters.view', 'masters.manage'),
     'vehicles' => array('vehicles', 'vehicles', 'masters.view', 'masters.manage'),
     'drivers' => array('drivers', 'drivers', 'masters.view', 'masters.manage'),
-    'pricing-rules' => array('tariffs', 'tariffs', 'masters.view', 'pricing.manage'),
-    'driver-payment-rules' => array('driver_payment_rules', 'driver_payment_rules', 'pricing.manage', 'pricing.manage'),
     'bookings' => array('bookings', 'bookings', 'bookings.view', 'bookings.manage'),
 );
 if (!isset($routes[$resource_name]))
